@@ -653,50 +653,5 @@ def main():
     if report is not None:
         _render_report(report, include_rule, include_llm, allowed_types)
 
-    # # Feedback
-    # st.divider()
-    # st.subheader("Pattern Suggestions (Feedback)")
-    # st.write(
-    #     "The LLM may suggest new reusable patterns from this analysis. "
-    #     "Review each suggestion below and accept or reject it. "
-    #     "Accepted patterns will be added to the patterns library for future use."
-    # )
-
-    # suggestions = []
-    # if report is not None:
-    #     suggestions = report.get("pattern_suggestions", [])
-
-    # if len(suggestions) == 0:
-    #     st.info("No pattern suggestions yet. Run an analysis to see LLM-suggested patterns.")
-    # else:
-    #     for i, suggestion in enumerate(suggestions):
-    #         s_id = suggestion.get("id", i + 1)
-    #         s_type = suggestion.get("issue_type", "unknown")
-    #         s_conf = suggestion.get("confidence", 0)
-    #         s_orig = suggestion.get("original", "")
-    #         s_fix = suggestion.get("fixed", suggestion.get("suggested_fix", ""))
-
-    #         with st.container(border=True):
-    #             st.markdown(f"**Suggestion {s_id}** — `{s_type}` (confidence: {s_conf:.0%})")
-
-    #             col_orig, col_fix = st.columns(2)
-    #             with col_orig:
-    #                 st.markdown("**Original**")
-    #                 st.write(s_orig)
-    #             with col_fix:
-    #                 st.markdown("**Suggested Fix**")
-    #                 st.write(s_fix)
-
-    #             btn_accept, btn_reject, _ = st.columns([1, 1, 4])
-    #             with btn_accept:
-    #                 if st.button("Accept", key=f"accept_{s_id}", type="primary", use_container_width=True):
-    #                     st.success(f"Suggestion {s_id} accepted.")
-    #                     logger.info("Suggestion %s accepted", s_id)
-    #             with btn_reject:
-    #                 if st.button("Reject", key=f"reject_{s_id}", use_container_width=True):
-    #                     st.warning(f"Suggestion {s_id} rejected.")
-    #                     logger.info("Suggestion %s rejected", s_id)
-
-
 if __name__ == "__main__":
     main()
