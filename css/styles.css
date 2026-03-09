@@ -1,0 +1,81 @@
+header.stAppHeader {
+    background: rgba(0, 0, 0, 0);
+}
+
+div.stMainBlockContainer {
+    padding-top: 2.5rem;
+}
+
+div.st-key-app_title div.stHeading {
+    text-align: center;
+}
+
+div.st-key-app_title div.stHeading h1 {
+    font-family: monospace;
+    letter-spacing: -5px;
+}
+
+/* Prevent sidebar logo from being clipped */
+[data-testid="stSidebar"] img {
+    border-radius: 0 !important;
+    object-fit: contain;
+    margin-top: -30px;
+}
+
+/* Green Run Analysis button */
+div.st-key-run_btn_wrapper button[kind="primary"] {
+    background-color: #22c55e;
+    border-color: #22c55e;
+    color: #fff;
+    height: 3.2rem;
+    font-size: 1.05rem;
+    padding-left: 2rem;
+    padding-right: 2rem;
+}
+
+div.st-key-run_btn_wrapper button[kind="primary"]:hover {
+    background-color: #16a34a;
+    border-color: #16a34a;
+}
+
+div.st-key-run_btn_wrapper button[kind="primary"]:disabled,
+div.st-key-run_btn_wrapper button[kind="primary"][disabled] {
+    background-color: #d1d5db !important;
+    border-color: #d1d5db !important;
+    color: #6b7280 !important;
+    cursor: not-allowed !important;
+    opacity: 1 !important;
+}
+
+/* Scrollable report container */
+div.st-key-report_scroll {
+    max-height: 600px;
+    overflow-y: auto;
+    border: 1px solid #e0e0e0;
+    border-radius: 0.5rem;
+    padding: 1rem;
+}
+
+/* Reduce spacing around dividers */
+hr {
+    margin-top: 0.75rem !important;
+    margin-bottom: 0.75rem !important;
+}
+
+input[type="checkbox"] {
+    accent-color: #22c55e;
+}
+
+/* Sidebar section hierarchy */
+[data-testid="stSidebar"] h2,
+[data-testid="stSidebar"] h3 {
+    font-weight: 700;
+    margin-top: 0.75rem;
+    margin-bottom: 0.075rem;
+}
+
+[data-testid="stSidebar"] hr {
+    margin-top: 0.75rem;
+    margin-bottom: 0.75rem;
+    opacity: 0.35;
+}
