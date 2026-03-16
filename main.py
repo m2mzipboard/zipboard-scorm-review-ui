@@ -31,6 +31,20 @@ from fpdf import FPDF
 from PIL import Image
 import streamlit as st
 
+def check_password():
+    if "password_correct" not in st.session_state:
+        st.session_state.password_correct = False
+
+    if not st.session_state.password_correct:
+        pwd = st.text_input("Enter password to access the demo", type="password")
+
+        if pwd == st.secrets["APP_PASSWORD"]:
+            st.session_state.password_correct = True
+            st.rerun()
+        elif pwd:
+            st.error("Incorrect password")
+
+        st.stop()
 
 logger = logging.getLogger(__name__)
 
@@ -491,6 +505,7 @@ def _generate_stub_report(filename, model):
 def main():
 
     app = Gui()
+    check_password()
 
     # Logging
     log_format = "%(asctime)s - %(levelname)s - %(message)s"
