@@ -25,11 +25,18 @@ import os
 import pathlib
 import re
 import time
+import requests
 from logging.handlers import TimedRotatingFileHandler
 
 from fpdf import FPDF
 from PIL import Image
 import streamlit as st
+
+def _get_setting(name, default=""):
+    if name in st.secrets:
+        return st.secrets[name]
+    return os.getenv(name, default)
+
 
 def check_password():
     if "password_correct" not in st.session_state:
@@ -38,13 +45,14 @@ def check_password():
     if not st.session_state.password_correct:
         pwd = st.text_input("Enter password to access the demo", type="password")
 
-        if pwd == st.secrets["APP_PASSWORD"]:
+        if pwd == _get_setting("APP_PASSWORD", ""):
             st.session_state.password_correct = True
             st.rerun()
         elif pwd:
             st.error("Incorrect password")
 
         st.stop()
+
 
 logger = logging.getLogger(__name__)
 
@@ -70,28 +78,12 @@ ALL_ISSUE_LABELS = {**RULE_BASED_ISSUES, **LLM_BASED_ISSUES}
 SEVERITY_COLORS = {"high": "red", "medium": "yellow", "low": "green"}
 SEVERITY_RGB = {"high": (220, 50, 50), "medium": (210, 180, 20), "low": (34, 139, 34)}
 
-LLM_MODELS = [
-    "Gemini 2.0 Flash (Google)",
-    "Claude Haiku 3 (Anthropic)",
-]
-
-RULE_FILTER_HELP = {
-    "broken_internal_links": "Flags links that point to missing or nonexistent files.",
-    "missing_resources": "Flags referenced resources such as images, scripts, or styles that are missing.",
-    "missing_invalid_manifest": "Flags missing or invalid imsmanifest.xml files.",
-    "placeholder_text": "Flags placeholder text such as TBD, TODO, or Lorem Ipsum.",
-    "placeholder_images": "Flags likely placeholder or sample images.",
-    "empty_content": "Flags screens or text blocks with little or no meaningful content.",
+MODEL_OPTIONS = {
+    "Gemini 3.1 Flash Lite (Google)": ("google", "gemini-3.1-flash-lite"),
+    "Claude 3 Haiku (Anthropic)": ("anthropic", "claude-3-haiku"),
 }
+LLM_MODELS = list(MODEL_OPTIONS.keys())
 
-LLM_FILTER_HELP = {
-    "grammar_error": "Flags grammar, spelling, or punctuation issues.",
-    "clarity_issue": "Flags wording that may be confusing or unclear.",
-    "terminology_inconsistency": "Flags inconsistent naming for the same concept.",
-    "awkward_phrasing": "Flags unnatural or overly clunky wording.",
-    "style_inconsistency": "Flags tone or formatting inconsistencies.",
-    "redundant_content": "Flags repeated or unnecessary content.",
-}
 
 #  -------------------------------------------------------------------------------------------
 # Gui class
@@ -166,9 +158,7 @@ def _render_report(report, include_rule, include_llm, allowed_types):
     meta_fields = []
     for key in ("package_name", "scorm_version", "llm_used"):
         if key in report:
-            label = key.replace("_", " ").title()
-            label = label.replace("Llm", "LLM").replace("Scorm", "SCORM")
-            meta_fields.append((label, str(report[key])))
+            meta_fields.append((key.replace("_", " ").title(), str(report[key])))
 
     if meta_fields:
         cols = st.columns(len(meta_fields))
@@ -234,6 +224,8 @@ def _render_flag(flag):
 
     loc_parts = [v for v in [location.get("course_section"), location.get("screen_title")] if v]
     loc_str = " › ".join(loc_parts) if loc_parts else ""
+    file_path = location.get("file", "")
+    line_num = location.get("line_number")
 
     with st.container(border=True):
         hdr_col, sev_col, type_col = st.columns([3, 1, 1])
@@ -242,6 +234,11 @@ def _render_flag(flag):
             if loc_str:
                 header += f" — {loc_str}" if header else loc_str
             st.markdown(header or "Flag")
+            if file_path:
+                file_label = f"`{file_path}`"
+                if line_num:
+                    file_label += f" (line {line_num})"
+                st.caption(file_label)
         with sev_col:
             if severity:
                 st.markdown(f":{color}[{severity.upper()}]")
@@ -293,11 +290,18 @@ def _report_to_markdown(report):
         check = "Rule-based" if flag.get("issue_check_type") == "rule" else "LLM"
         loc = flag.get("location", {})
         loc_str = " › ".join(v for v in [loc.get("course_section"), loc.get("screen_title")] if v)
+        file_path = loc.get("file", "")
+        line_num = loc.get("line_number")
         content = flag.get("content", {})
 
         lines.append(f"### #{num} — {issue} [{sev}] ({check})")
         if loc_str:
             lines.append(f"**Location:** {loc_str}")
+        if file_path:
+            file_ref = f"`{file_path}`"
+            if line_num:
+                file_ref += f" (line {line_num})"
+            lines.append(f"**File:** {file_ref}")
         if flag.get("rationale"):
             lines.append(f"**Rationale:** {flag['rationale']}")
         if content.get("original_text"):
@@ -346,6 +350,8 @@ def _report_to_pdf(report):
         check = "Rule-based" if flag.get("issue_check_type") == "rule" else "LLM"
         loc = flag.get("location", {})
         loc_str = " > ".join(v for v in [loc.get("course_section"), loc.get("screen_title")] if v)
+        file_path = loc.get("file", "")
+        line_num = loc.get("line_number")
         content = flag.get("content", {})
 
         pdf.ln(3)
@@ -366,6 +372,12 @@ def _report_to_pdf(report):
         if loc_str:
             pdf.set_font("Helvetica", "I", 9)
             pdf.cell(0, 5, f"Location: {loc_str}", new_x="LMARGIN", new_y="NEXT")
+        if file_path:
+            file_ref = f"File: {file_path}"
+            if line_num:
+                file_ref += f" (line {line_num})"
+            pdf.set_font("Helvetica", "I", 9)
+            pdf.cell(0, 5, _sanitize_pdf_text(file_ref), new_x="LMARGIN", new_y="NEXT")
 
         if flag.get("rationale"):
             pdf.set_font("Helvetica", "", 9)
@@ -387,117 +399,6 @@ def _report_to_pdf(report):
     buf = io.BytesIO()
     pdf.output(buf)
     return buf.getvalue()
-
-
-def _generate_stub_report(filename, model):
-    """Dummy report for UI preview. Remove when backend is connected."""
-    return {
-        "generated_at": datetime.datetime.now().isoformat(),
-        "package_name": filename,
-        "scorm_version": "2004",
-        "llm_used": model,
-        "summary": {
-            "total_flags": 7,
-            "rule_based_flags": 3,
-            "llm_flags": 4,
-        },
-        "flags": [
-            {
-                "flag_number": 1,
-                "issue_type": "broken_internal_links",
-                "issue_severity": "high",
-                "issue_check_type": "rule",
-                "location": {"course_section": "3. Module Content", "screen_title": "3.1 Introduction"},
-                "rationale": "Link points to nonexistent file within the SCORM package.",
-                "content": {"original_text": '<a href="missing_page.html">Click here</a>',
-                            "suggested_fix": "Update href to a valid file path or remove the link."},
-            },
-            {
-                "flag_number": 2,
-                "issue_type": "placeholder_text",
-                "issue_severity": "medium",
-                "issue_check_type": "rule",
-                "location": {"course_section": "4. Assessment", "screen_title": "4.2 Quiz"},
-                "rationale": "Placeholder text detected in content area.",
-                "content": {"original_text": "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
-                            "suggested_fix": "Replace with actual quiz instructions."},
-            },
-            {
-                "flag_number": 3,
-                "issue_type": "empty_content",
-                "issue_severity": "medium",
-                "issue_check_type": "rule",
-                "location": {"course_section": "6. Resources", "screen_title": "6.1 Additional Reading"},
-                "rationale": "Screen contains no meaningful text content.",
-                "content": {"original_text": "<p></p>",
-                            "suggested_fix": "Add resource content or remove empty screen."},
-            },
-            {
-                "flag_number": 4,
-                "issue_type": "grammar_error",
-                "issue_severity": "low",
-                "issue_check_type": "llm",
-                "location": {"course_section": "2. Pre-Course Assessment", "screen_title": "2.2 Assessment"},
-                "rationale": "Pronoun error: 'you' should be 'your'.",
-                "content": {"original_text": "Asking for feedback from colleagues regarding you own behaviors.",
-                            "suggested_fix": "Asking for feedback from colleagues regarding your own behaviors."},
-            },
-            {
-                "flag_number": 5,
-                "issue_type": "awkward_phrasing",
-                "issue_severity": "low",
-                "issue_check_type": "llm",
-                "location": {"course_section": "5. Summary", "screen_title": "5.1 Review"},
-                "rationale": "Stilted phrasing that could be simplified.",
-                "content": {"original_text": "The below instructions should be followed in a careful manner.",
-                            "suggested_fix": "Follow the instructions below carefully."},
-            },
-            {
-                "flag_number": 6,
-                "issue_type": "redundant_content",
-                "issue_severity": "low",
-                "issue_check_type": "llm",
-                "location": {"course_section": "1. Welcome", "screen_title": "1.1 Getting Started"},
-                "rationale": "'collaborate together' is redundant — 'collaborate' already implies togetherness.",
-                "content": {"original_text": "Let's collaborate together on this project.",
-                            "suggested_fix": "Let's collaborate on this project."},
-            },
-            {
-                "flag_number": 7,
-                "issue_type": "clarity_issue",
-                "issue_severity": "low",
-                "issue_check_type": "llm",
-                "location": {"course_section": "3. Module Content", "screen_title": "3.4 Key Concepts"},
-                "rationale": "Ambiguous pronoun — unclear what 'it' refers to.",
-                "content": {"original_text": "When the learner completes the module, it will be available for review.",
-                            "suggested_fix": "When the learner completes the module, the completed work will be available for review."},
-            },
-        ],
-        "pattern_suggestions": [
-            {
-                "id": 1,
-                "issue_type": "grammar_error",
-                "original": "Asking for feedback regarding you own behaviors.",
-                "fixed": "Asking for feedback regarding your own behaviors.",
-                "confidence": 0.92,
-            },
-            {
-                "id": 2,
-                "issue_type": "awkward_phrasing",
-                "original": "The below instructions should be followed in a careful manner.",
-                "fixed": "Follow the instructions below carefully.",
-                "confidence": 0.78,
-            },
-            {
-                "id": 3,
-                "issue_type": "redundant_content",
-                "original": "Let's collaborate together on this.",
-                "fixed": "Let's collaborate on this.",
-                "confidence": 0.88,
-            },
-        ],
-    }
-
 
 # -------------------------------------------------------------------------------------------
 #                             Main
@@ -538,39 +439,19 @@ def main():
         st.header("Report Filters")
 
         st.subheader("Check Types")
-        include_rule = st.checkbox(
-            "Include rule-based checks",
-            value=True,
-            help="Show issues detected through predefined rule-based validation, such as broken links, missing resources, placeholder text, and empty content.",
-        )
-        include_llm = st.checkbox(
-            "Include LLM-based checks",
-            value=True,
-            help="Show issues detected by the language model, such as grammar, clarity, terminology, awkward phrasing, style inconsistency, and redundancy.",
-        )
+        include_rule = st.checkbox("Include rule-based checks", value=True)
+        include_llm = st.checkbox("Include LLM-based checks", value=True)
 
         allowed_types = set()
 
         st.subheader("Rule-Based Issues")
         for key, label in RULE_BASED_ISSUES.items():
-            if st.checkbox(
-                label,
-                value=True,
-                key=f"rule_{key}",
-                help=RULE_FILTER_HELP.get(key),
-                disabled=not include_rule,
-            ):
+            if st.checkbox(label, value=True, key=f"rule_{key}"):
                 allowed_types.add(key)
 
         st.subheader("LLM-Based Issues")
         for key, label in LLM_BASED_ISSUES.items():
-            if st.checkbox(
-                label,
-                value=True,
-                key=f"llm_{key}",
-                help=LLM_FILTER_HELP.get(key),
-                disabled=not include_llm,
-            ):
+            if st.checkbox(label, value=True, key=f"llm_{key}"):
                 allowed_types.add(key)
 
     # Main panel — logo
@@ -580,6 +461,7 @@ def main():
         new_image = image.resize((600, 48))
         st.image(new_image)
 
+    st.subheader("zipBoard SCORM Review Demo")
     st.write(
         "Upload a SCORM package (.zip) to automatically analyze it for content quality issues. "
         "The tool runs rule-based checks (broken links, placeholders, empty content, etc.) and "
@@ -600,7 +482,7 @@ def main():
             "**5. Download** the report as JSON, Markdown, or PDF.\n\n"
             "**6. Review** any LLM pattern suggestions in the Feedback section and accept or reject them."
         )
-    
+
     st.markdown("### Issue Severity Levels")
     st.markdown(
         "- **High Priority** — Critical structural issues that may break the course or prevent it from loading correctly (e.g., broken links, missing resources, invalid manifest).\n"
@@ -633,23 +515,49 @@ def main():
         st.rerun()
 
     if files is not None and run_clicked:
-        data_dir = app.current_dir / "data"
-        data_dir.mkdir(exist_ok=True)
-        bytes_data = files.read()
-        with open(data_dir / files.name, "wb") as f:
-            f.write(bytes_data)
+        llm_provider, llm_model = MODEL_OPTIONS[selected_model]
+        api_base = _get_setting("API_BASE_URL", "http://127.0.0.1:8001")
+        api_key = _get_setting("API_KEY", "")
 
         with st.spinner("Running analysis pipeline..."):
-            # TODO: replace with POST to backend API and handle response
-            time.sleep(1)
-            st.session_state["report"] = _generate_stub_report(files.name, selected_model)
+            try:
+                file_bytes = files.getvalue()
 
-        if st.session_state["report"] is not None:
-            st.success("Analysis complete.")
-            logger.info("Analysis complete for %s", files.name)
-            st.rerun()
-        else:
-            st.warning("No report returned. Connect the backend API to generate real reports.")
+                headers = {}
+                if api_key:
+                    headers["X-API-Key"] = api_key
+
+                response = requests.post(
+                    f"{api_base}/api/v1/analyze",
+                    files={
+                        "file": (files.name, file_bytes, "application/zip"),
+                    },
+                    data={
+                        "llm_provider": llm_provider,
+                        "llm_model": llm_model,
+                        "temperature": "0.2",
+                        "max_tokens": "4096",
+                        "include_rule_results": "true",
+                        "include_llm_results": "true",
+                    },
+                    headers=headers,
+                    timeout=300,
+                )
+
+                if response.status_code == 200:
+                    payload = response.json()
+                    st.session_state["report"] = payload.get("report")
+                    st.success("Analysis complete.")
+                    logger.info("Analysis complete for %s", files.name)
+                else:
+                    st.session_state["report"] = None
+                    st.error(f"Analysis failed: {response.text}")
+                    logger.warning("Analyze API call failed: %s", response.text)
+
+            except requests.exceptions.RequestException as exc:
+                st.session_state["report"] = None
+                st.error(f"Could not reach the API: {exc}")
+                logger.warning("Analyze API call failed: %s", exc)
 
     # Report
     st.divider()
@@ -667,6 +575,62 @@ def main():
 
     if report is not None:
         _render_report(report, include_rule, include_llm, allowed_types)
+
+    # Pattern management
+    st.divider()
+    st.subheader("Add Pattern to Library")
+    st.write(
+        "Manually add a reusable pattern to the LLM patterns library. "
+        "Patterns help the system learn from corrections and improve future reviews."
+    )
+
+    with st.form("add_pattern_form", clear_on_submit=True):
+        pat_type = st.selectbox(
+            "Issue type",
+            list(LLM_BASED_ISSUES.keys()),
+            format_func=lambda k: LLM_BASED_ISSUES.get(k, k),
+        )
+        col_orig, col_fix = st.columns(2)
+        with col_orig:
+            pat_original = st.text_area("Original text", height=100, placeholder="The problematic text...")
+        with col_fix:
+            pat_fixed = st.text_area("Corrected text", height=100, placeholder="The corrected version...")
+        pat_desc = st.text_input("Description (optional)", placeholder="Brief explanation of the pattern")
+
+        submitted = st.form_submit_button("Add Pattern", type="primary", use_container_width=True)
+
+        if submitted:
+            if not pat_original.strip() or not pat_fixed.strip():
+                st.error("Both original and corrected text are required.")
+            else:
+                api_base = os.getenv("API_BASE_URL", "http://localhost:8001")
+                api_key = os.getenv("API_KEY", "")
+                try:
+                    import requests as req_lib
+                    headers = {}
+                    if api_key:
+                        headers["X-API-Key"] = api_key
+                    resp = req_lib.post(
+                        f"{api_base}/api/v1/patterns",
+                        json={
+                            "issue_type": pat_type,
+                            "original": pat_original.strip(),
+                            "fixed": pat_fixed.strip(),
+                            "description": pat_desc.strip(),
+                        },
+                        headers=headers,
+                        timeout=10,
+                    )
+                    if resp.status_code == 200:
+                        st.success("Pattern added to the library.")
+                        logger.info("Pattern added: type=%s", pat_type)
+                    else:
+                        st.error(f"Failed to add pattern: {resp.text}")
+                        logger.warning("Pattern add failed: %s", resp.text)
+                except Exception as exc:
+                    st.error(f"Could not reach the API: {exc}")
+                    logger.warning("Pattern API call failed: %s", exc)
+
 
 if __name__ == "__main__":
     main()
