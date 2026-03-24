@@ -5,7 +5,7 @@ Web interface of zipBoard SCORM review...
 Authors: M2M
 
 Requires:
-    * Python 3: e.g. version 3.14
+    * Python 3.10+
     * Streamlit API: To install Streamlit, run pip install streamlit
 
 Modifications:
@@ -57,11 +57,11 @@ def check_password():
 logger = logging.getLogger(__name__)
 
 RULE_BASED_ISSUES = {
-    "broken_internal_links": "Broken Internal Links",
+    "broken_links": "Broken Links",
     "missing_resources": "Missing Resources",
-    "missing_invalid_manifest": "Missing/Invalid Manifest",
+    "invalid_manifest": "Invalid Manifest",
     "placeholder_text": "Placeholder Text",
-    "placeholder_images": "Placeholder Images",
+    "placeholder_image": "Placeholder Images",
     "empty_content": "Empty Content",
 }
 
@@ -96,7 +96,7 @@ class Gui:
         favicon_file = (self.current_dir / "images/favicon.png").resolve()
         st.set_page_config(
             page_title="zipBoard SCORM Review",
-            page_icon=favicon_file if os.path.exists(favicon_file) else None,
+            page_icon=str(favicon_file) if os.path.exists(favicon_file) else None,
             layout="wide",
             initial_sidebar_state="expanded",
             menu_items=None,
@@ -473,8 +473,8 @@ def main():
         st.write(
             "**1. Upload** a SCORM .zip file below.\n\n"
             "**2. Select** your LLM model in the sidebar.\n\n"
-            "- **Gemini 2.0 Flash (Google):** Faster and more cost-efficient. Good for quick scans and basic content issues.\n"
-            "- **Claude Haiku 3 (Anthropic):** Stronger reasoning and language understanding. Better for nuanced writing issues but may be slightly slower.\n\n"
+            "- **Gemini 3.1 Flash Lite (Google):** Faster and more cost-efficient. Good for quick scans and basic content issues.\n"
+            "- **Claude 3 Haiku (Anthropic):** Stronger reasoning and language understanding. Better for nuanced writing issues but may be slightly slower.\n\n"
             "**3. Click Run Analysis** to start the pipeline: the system extracts content, "
             "runs rule-based and LLM-based checkers, and generates a report.\n\n"
             "**4. View** the report in the panel below. Use sidebar filters to show/hide "
@@ -516,7 +516,7 @@ def main():
 
     if files is not None and run_clicked:
         llm_provider, llm_model = MODEL_OPTIONS[selected_model]
-        api_base = _get_setting("API_BASE_URL", "http://127.0.0.1:8001")
+        api_base = _get_setting("API_BASE_URL", "")
         api_key = _get_setting("API_KEY", "")
 
         with st.spinner("Running analysis pipeline..."):
@@ -603,8 +603,8 @@ def main():
             if not pat_original.strip() or not pat_fixed.strip():
                 st.error("Both original and corrected text are required.")
             else:
-                api_base = os.getenv("API_BASE_URL", "http://localhost:8001")
-                api_key = os.getenv("API_KEY", "")
+                api_base = _get_setting("API_BASE_URL", "")
+                api_key = _get_setting("API_KEY", "")
                 try:
                     import requests as req_lib
                     headers = {}
